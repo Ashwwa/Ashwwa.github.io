@@ -355,9 +355,16 @@ async function loadFromYouTube() {
   const uploads = ch.items[0].contentDetails.relatedPlaylists.uploads;
   const pl = await (await fetch(base + 'playlistItems?part=contentDetails&maxResults=50&playlistId=' + uploads + '&key=' + YT_KEY)).json();
   const ids = pl.items.map(i => i.contentDetails.videoId).join(',');
-  const vd = await (await fetch(base + 'videos?part=snippet,statistics&id=' + ids + '&key=' + YT_KEY)).json();
+  const vd = await (await fetch(base + 'videos?part=snippet,statistics,contentDetails&id=' + ids + '&key=' + YT_KEY)).json();
   const byId = new Map(vd.items.map(v => [v.id, v]));
-  const ordered = pl.items.map(i => byId.get(i.contentDetails.videoId)).filter(Boolean);
+  // نستبعد الشورتات: أي فيديو أقصر من 3 دقايق نعتبره شورت
+  const seconds = d => {
+    const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '') || [];
+    return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  };
+  const ordered = pl.items.map(i => byId.get(i.contentDetails.videoId))
+    .filter(Boolean)
+    .filter(v => seconds(v.contentDetails.duration) > 180);
   const fmt = v => ({ id: v.id, title: v.snippet.title, views: formatViews(Number(v.statistics.viewCount || 0)), when: relTime(v.snippet.publishedAt) });
   const latest = ordered.slice(0, 6).map(fmt);
   const top = [...ordered].sort((a, b) => Number(b.statistics.viewCount || 0) - Number(a.statistics.viewCount || 0)).slice(0, 6).map(fmt);
