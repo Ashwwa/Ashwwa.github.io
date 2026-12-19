@@ -94,7 +94,7 @@
   .votes{display:flex;flex-direction:row;align-items:center;gap:8px;direction:ltr;margin-inline-end:auto}
   .votes button{background:var(--blue-dark);border:0;color:var(--text);width:36px;height:32px;border-radius:10px;cursor:pointer;font-size:15px;line-height:1}
   .votes button:hover{background:var(--blue)}
-  .votes button:disabled{opacity:.5;cursor:default}
+  .votes button.on{background:var(--lilac);color:var(--ink)}
   .votes .score{font-weight:800;font-size:17px;color:var(--lilac);min-width:28px;text-align:center}
   .status{font-size:15px;color:var(--muted);min-height:24px}
   .empty{font-size:16px;color:var(--muted);padding:26px;border-radius:var(--radius);background:var(--card);text-align:center}
@@ -444,7 +444,8 @@ function renderSuggestions() {
     const sc = document.createElement('div'); sc.className = 'score'; sc.textContent = s.score;
     const down = document.createElement('button'); down.textContent = '▼'; down.title = 'down vote';
     const my = voted(s.id);
-    if (my) { up.disabled = true; down.disabled = true; if (my === 'up') up.textContent = '✔▲'; else down.textContent = '✔▼'; }
+    if (my === 'up') up.classList.add('on');
+    if (my === 'down') down.classList.add('on');
     up.addEventListener('click', () => castVote(s.id, 'up'));
     down.addEventListener('click', () => castVote(s.id, 'down'));
     v.append(up, sc, down);
@@ -458,13 +459,19 @@ function renderSuggestions() {
   });
 }
 
+// الضغط على نفس الزر يلغي التصويت، والضغط على الثاني يغيّره
 function castVote(id, dir) {
-  if (!fdb || voted(id)) return;
-  const ref = fdb.collection('suggestions').doc(id);
+  if (!fdb) return;
+  const cur = voted(id);
+  const next = cur === dir ? null : dir;
   const patch = {};
-  patch[dir] = FieldValue.increment(1);
-  ref.update(patch).then(() => {
-    try { localStorage.setItem('vote:' + id, dir); } catch (e) {}
+  if (cur) patch[cur] = FieldValue.increment(-1);
+  if (next) patch[next] = FieldValue.increment(1);
+  fdb.collection('suggestions').doc(id).update(patch).then(() => {
+    try {
+      if (next) localStorage.setItem('vote:' + id, next);
+      else localStorage.removeItem('vote:' + id);
+    } catch (e) {}
     renderSuggestions();
   }).catch(() => { sgStatus.textContent = 'ما قدرنا نسجل تصويتك الحين.'; });
 }
