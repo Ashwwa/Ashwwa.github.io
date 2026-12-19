@@ -460,20 +460,40 @@ function renderSuggestions() {
 }
 
 // الضغط على نفس الزر يلغي التصويت، والضغط على الثاني يغيّره
+// نقرأ الأرقام من السيرفر داخل معاملة (transaction) عشان ما تتلخبط مع الضغط المتكرر
+const pendingVote = new Set();
 function castVote(id, dir) {
-  if (!fdb) return;
+  if (!fdb || pendingVote.has(id)) return;
+  pendingVote.add(id);
   const cur = voted(id);
   const next = cur === dir ? null : dir;
-  const patch = {};
-  if (cur) patch[cur] = FieldValue.increment(-1);
-  if (next) patch[next] = FieldValue.increment(1);
-  fdb.collection('suggestions').doc(id).update(patch).then(() => {
+  const ref = fdb.collection('suggestions').doc(id);
+  fdb.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) { const err = new Error('gone'); err.gone = true; throw err; }
+    const d = snap.data();
+    let up = d.up || 0, down = d.down || 0;
+    if (cur === 'up') up--;
+    if (cur === 'down') down--;
+    if (next === 'up') up++;
+    if (next === 'down') down++;
+    tx.update(ref, { up: Math.max(0, up), down: Math.max(0, down) });
+  }).then(() => {
     try {
       if (next) localStorage.setItem('vote:' + id, next);
       else localStorage.removeItem('vote:' + id);
     } catch (e) {}
+  }).catch(err => {
+    if (err && err.gone) {
+      try { localStorage.removeItem('vote:' + id); } catch (e) {}
+      sgStatus.textContent = 'هذا الاقتراح ما عاد موجود.';
+    } else {
+      sgStatus.textContent = 'ما قدرنا نسجل تصويتك الحين.';
+    }
+  }).finally(() => {
+    pendingVote.delete(id);
     renderSuggestions();
-  }).catch(() => { sgStatus.textContent = 'ما قدرنا نسجل تصويتك الحين.'; });
+  });
 }
 
 document.querySelectorAll('[data-sort]').forEach(btn => btn.addEventListener('click', () => {
